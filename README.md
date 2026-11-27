@@ -57,10 +57,15 @@ See `.env.example`. `evaluation.json` lists the evaluator setup command (`seed_d
 | | Local / evaluation | Hosted |
 | --- | --- | --- |
 | Database | SQLite at `SQLITE_PATH` | PostgreSQL (`DATABASE_URL`, SSL required) |
-| Server | `runserver` | `gunicorn config.wsgi` |
+| Server | `runserver` | Vercel Python serverless function (Vercel's Django preset runs `config.wsgi`) |
 | DEBUG | on (any localhost origin may call the API) | off; HTTPS redirect, explicit CORS origins |
 
 Both databases enforce the same constraints (partial unique indexes, check constraints).
+
+Hosted on Vercel (https://warehouse-api-weld.vercel.app) with Neon Postgres from the Vercel Marketplace.
+Vercel forwards each deployment's own hostname, so `VERCEL_URL` is added to `ALLOWED_HOSTS` automatically.
+Migrations/seed are run manually against Neon's unpooled URL:
+`DATABASE_URL=<unpooled url> python manage.py migrate --noinput && python manage.py seed_demo`.
 
 ## API overview
 

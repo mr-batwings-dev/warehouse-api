@@ -19,6 +19,8 @@ if not SECRET_KEY:
     raise RuntimeError("DJANGO_SECRET_KEY must be set when DJANGO_DEBUG=0")
 
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost")
+if os.environ.get("VERCEL_URL"):  # Vercel forwards the per-deployment hostname as Host
+    ALLOWED_HOSTS.append(os.environ["VERCEL_URL"])
 
 INSTALLED_APPS = [
     "django.contrib.auth",
@@ -39,7 +41,9 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 # Hosted: DATABASE_URL (Postgres). Local/evaluation: SQLite at SQLITE_PATH.
 if os.environ.get("DATABASE_URL"):
-    DATABASES = {"default": dj_database_url.config(conn_max_age=60, ssl_require=True)}
+    # Serverless host + Neon's pgbouncer pooler: no persistent conns, no server-side cursors.
+    DATABASES = {"default": dj_database_url.config(conn_max_age=0, ssl_require=True)}
+    DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 else:
     DATABASES = {
         "default": {
