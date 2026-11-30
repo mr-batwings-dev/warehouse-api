@@ -117,7 +117,26 @@ def shuttle(request):
     obj = Shuttle.objects.order_by("id").first()
     if obj is None:
         return Response({"detail": "No shuttle configured. Run `python manage.py seed_demo`."}, status=404)
-    return Response(ShuttleSerializer(obj).data)
+    # Last transfer is derived from pallet timestamps (single shuttle, so every move was its move).
+    last_load = Pallet.objects.order_by("-loaded_at").first()
+    last_unload = Pallet.objects.filter(unloaded_at__isnull=False).order_by("-unloaded_at").first()
+    moves = [(p.loaded_at, "load", "A1", p.location, p) for p in [last_load] if p]
+    moves += [(p.unloaded_at, "unload", p.location, "A1", p) for p in [last_unload] if p]
+    last = max(moves, key=lambda m: m[0], default=None)
+    return Response({**ShuttleSerializer(obj).data, "last_movement": last and {
+        "at": last[0], "kind": last[1], "from": last[2], "to": last[3], "pallet_number": last[4].pallet_number}})
+
+
+@api_view(["GET"])
+@permission_classes([CanAudit])
+def pallet_search(request):
+    """Look up pallets (in stock or already unloaded) by pallet number, barcode or product."""
+    q = request.query_params.get("q", "").strip()
+    if len(q) < 2:
+        return Response({"detail": "Enter at least 2 characters to search."}, status=status.HTTP_400_BAD_REQUEST)
+    qs = (Pallet.objects.filter(Q(pallet_number__icontains=q) | Q(barcode__icontains=q) | Q(product__icontains=q))
+          .select_related("loaded_by", "unloaded_by").order_by("-loaded_at")[:50])
+    return Response(PalletSerializer(qs, many=True).data)
 
 
 def occupancy_at(t):

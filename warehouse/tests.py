@@ -1,10 +1,13 @@
 from datetime import timedelta
+from unittest import mock
 
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from .models import Pallet, Shuttle, User
+from .serializers import LoadSerializer
 
 PW = "Correct-Horse-Battery-9"
 
@@ -92,3 +95,39 @@ class ApiTests(TestCase):
         self.assertEqual(APIClient().post("/api/auth/login/", {"username": "newtech", "password": PW}).status_code, 401)
         me = User.objects.get(username="admin").id
         self.assertEqual(a.patch(f"/api/users/{me}/", {"role": "auditor"}, format="json").status_code, 400)
+
+    def test_db_rejects_two_pallets_in_one_location(self):
+        now = timezone.now()
+        Pallet.objects.create(pallet_number="A", barcode="1111", product="x", quantity=1, location="B2", loaded_at=now)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Pallet.objects.create(pallet_number="B", barcode="2222", product="x", quantity=1, location="B2", loaded_at=now)
+
+    def test_lost_race_returns_409(self):
+        c = self.client_for("technician")
+        self.assertEqual(self.load(c).status_code, 201)
+        # Simulate a second request that validated before the first one committed.
+        with mock.patch.object(LoadSerializer, "validate_location", lambda self, v: v.upper()):
+            r = self.load(c, pallet_number="P-2", barcode="7654321")
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(Pallet.objects.filter(unloaded_at__isnull=True).count(), 1)
+
+    def test_pallet_search_includes_unloaded_and_is_auditor_only(self):
+        t = self.client_for("technician")
+        pid = self.load(t).data["id"]
+        t.post(f"/api/pallets/{pid}/unload/")
+        self.assertEqual(t.get("/api/pallets/search/?q=P-1").status_code, 403)
+        a = self.client_for("auditor")
+        self.assertEqual(a.get("/api/pallets/search/?q=P").status_code, 400)
+        hits = a.get("/api/pallets/search/?q=bolt").data
+        self.assertEqual([h["pallet_number"] for h in hits], ["P-1"])
+        self.assertIsNotNone(hits[0]["unloaded_at"])
+
+    def test_shuttle_reports_last_movement(self):
+        t = self.client_for("technician")
+        self.assertIsNone(t.get("/api/shuttle/").data["last_movement"])
+        pid = self.load(t).data["id"]
+        m = t.get("/api/shuttle/").data["last_movement"]
+        self.assertEqual((m["kind"], m["to"]), ("load", "B2"))
+        t.post(f"/api/pallets/{pid}/unload/")
+        m = t.get("/api/shuttle/").data["last_movement"]
+        self.assertEqual((m["kind"], m["from"], m["to"], m["pallet_number"]), ("unload", "B2", "A1", "P-1"))

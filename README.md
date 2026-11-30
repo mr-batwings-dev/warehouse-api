@@ -22,7 +22,7 @@ python manage.py runserver 127.0.0.1:8000 --noreload
 
 Health check (no auth): `GET /health/` → `{"status": "ok"}`.
 
-Run the API tests: `python manage.py test`.
+Run the API tests: `python manage.py test` (12 tests: role matrix, validation, unload conflict, DB-level double-booking guard and the 409 race path, history consistency, pallet lookup, shuttle last transfer, user lifecycle).
 
 ### `seed_demo`
 
@@ -77,10 +77,11 @@ All endpoints except `/health/` and login require `Authorization: Token <token>`
 | `POST /api/auth/logout/` | any | Revoke this session's token |
 | `GET /api/auth/me/` | any | Current user |
 | `GET /api/warehouse/` | any | 25 locations with pallet details + summary |
-| `GET /api/shuttle/` | any | Shuttle identifier, status, battery |
+| `GET /api/shuttle/` | any | Shuttle identifier, status, battery, last transfer (derived from pallet history) |
 | `POST /api/pallets/` | technician, admin | Load: `{pallet_number, barcode, product, quantity, location}` |
 | `POST /api/pallets/<id>/unload/` | technician, admin | Unload pallet back to A1 (leaves stock) |
 | `GET /api/dashboard/` | auditor, admin | Counts, 7-day history, stock list, recent movements |
+| `GET /api/pallets/search/?q=` | auditor, admin | Up to 50 pallets (in stock or already unloaded) matching number, barcode or product |
 | `GET/POST /api/users/` | admin | List / create users |
 | `PATCH /api/users/<id>/` | admin | Change `role` or `is_active` (remove/restore access) |
 | `POST /api/users/<id>/password/` | admin | Set a new password (signs the user out elsewhere) |
